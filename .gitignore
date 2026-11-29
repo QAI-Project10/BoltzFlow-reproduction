@@ -1,0 +1,9 @@
+.venv/
+**/.venv/
+vendor/
+data/
+outputs/
+checkpoints/
+logs/
+__pycache__/
+*.py[cod]

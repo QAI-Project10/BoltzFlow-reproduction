@@ -1,0 +1,40 @@
+{
+  "date": "2026-11-30",
+  "classification": "batch-one synthetic-input inference smoke; not a LIBERO rollout or policy-quality result",
+  "policy": {
+    "source": "OpenPI JAX",
+    "source_commit": "215abfb217dbac7d5f1273282331b9b1866c0479",
+    "config": "pi05_libero",
+    "checkpoint_repo": "ryanhoangt/pi05_libero",
+    "checkpoint_commit": "d67f3402666f323311f357b8f6dd4383415e12af",
+    "checkpoint_gcs_md5_crc32c_objects_verified": 16,
+    "action_horizon": 10,
+    "integration_steps": 10,
+    "internal_noise_shape": [10, 32],
+    "returned_action_shape": [10, 7]
+  },
+  "run": {
+    "seed": 101,
+    "batch_size": 1,
+    "warmup_calls": 1,
+    "measured_calls": 3,
+    "checkpoint_load_seconds": 10.851,
+    "policy_model_inference_ms": [150.577, 154.229, 153.173],
+    "policy_model_inference_ms_mean": 152.660,
+    "policy_end_to_end_ms": [178.794, 182.234, 182.028],
+    "policy_end_to_end_ms_mean": 181.019,
+    "inputs": "OpenPI LIBERO example with seeded random state/images/prompt and explicit seeded Gaussian noise"
+  },
+  "gpu": {
+    "name": "NVIDIA GeForce RTX 5070 Ti Laptop GPU",
+    "total_mib": 12227,
+    "nvml_peak_used_mib": 9775
+  },
+  "command": "XLA_PYTHON_CLIENT_PREALLOCATE=false JAX_PLATFORMS=cuda OPENPI_DATA_HOME=/home/booster/.cache/openpi vendor/openpi/.venv/bin/python scripts/pi05_inference_smoke.py --checkpoint /home/booster/.cache/huggingface/hub/models--ryanhoangt--pi05_libero/snapshots/d67f3402666f323311f357b8f6dd4383415e12af --runs 3 --seed 101 --gpu 0",
+  "notes": [
+    "The checkpoint mirror was verified against 16 Google Cloud Storage object MD5/CRC32c values.",
+    "OpenPI JAX compiled for sm_120 via the installed CUDA driver because the bundled ptxas is older.",
+    "The separate OpenPI PyTorch 2.7.1 CUDA 12.6 wheel lacks sm_120 kernels; this run used JAX.",
+    "The HF mirror has no checkpoint license metadata; model files were not redistributed."
+  ]
+}
