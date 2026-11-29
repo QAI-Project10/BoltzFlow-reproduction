@@ -47,5 +47,5 @@ Batch-1 JAX inference succeeded with a seeded synthetic LIBERO-format input, 10 
 
 ## Reproduction state
 
-This workspace originally contained documentation only. No checkpoint, demonstration dataset, evaluation output, or Git metadata was present. See `reports/progress.md` for active blockers and subsequent changes.
+The exact π0.5-LIBERO checkpoint and the full `physical-intelligence/libero` LeRobot demonstration snapshot are downloaded under the local Hugging Face cache. Dataset revision `a4336d589d589045d1c56423ffdf3b88a0e19b1f` contains 1,693 episodes, 273,465 frames, 40 tasks and occupies approximately 33 GiB; its card declares CC-BY-4.0. A 50-episode Spatial-only subset with fixed train/validation/test episode indices is in `data/training_subset_spatial/manifest.json`. This workspace originally contained documentation only and lacked Git metadata; a project repository is now initialized at commit `7f4a31a37b46568be2d15fe871fbc8cd28f68532` for the full Gaussian Spatial evaluation. More current run revisions are recorded in each artifact config.
 
