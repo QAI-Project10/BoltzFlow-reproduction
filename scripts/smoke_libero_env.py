@@ -24,7 +24,9 @@ def main() -> None:
 
     os.environ.setdefault("MUJOCO_GL", "egl")
     os.environ.setdefault("MUJOCO_EGL_DEVICE_ID", "0")
-    os.environ.setdefault("LIBERO_CONFIG_PATH", str(Path.home() / ".cache/boltzflow/libero"))
+    os.environ.setdefault(
+        "LIBERO_CONFIG_PATH", str(Path.home() / ".cache/boltzflow/libero")
+    )
     builtins.input = lambda *_args, **_kwargs: "n"
 
     from libero.libero import benchmark, get_libero_path
@@ -35,7 +37,9 @@ def main() -> None:
     if not 0 <= args.task_id < suite.n_tasks:
         parser.error(f"task id must be in [0,{suite.n_tasks - 1}]")
     task = suite.get_task(args.task_id)
-    task_file = Path(get_libero_path("bddl_files")) / task.problem_folder / task.bddl_file
+    task_file = (
+        Path(get_libero_path("bddl_files")) / task.problem_folder / task.bddl_file
+    )
     env = OffScreenRenderEnv(
         bddl_file_name=str(task_file),
         camera_heights=args.resolution,
@@ -62,7 +66,9 @@ def main() -> None:
                     "steps": args.steps,
                     "action_shape": list(action.shape),
                     "observation_shapes": {
-                        key: list(value.shape) for key, value in observations.items() if hasattr(value, "shape")
+                        key: list(value.shape)
+                        for key, value in observations.items()
+                        if hasattr(value, "shape")
                     },
                     "done": bool(done),
                     "info": info,
