@@ -300,6 +300,7 @@ def main() -> None:
             args.sa_reads,
             args.candidate_count - round(args.candidate_count * args.random_fraction),
         )
+        solver_start = time.perf_counter()
         states_spin, energies = simulated_annealing(
             linear,
             pair,
@@ -360,6 +361,7 @@ def main() -> None:
             "candidate_count": len(errors),
             "solver_candidates": solver_count,
             "random_candidates": random_count,
+            "sa_solver_latency_ms": (time.perf_counter() - solver_start) * 1000.0,
             "policy_candidate_latency_ms_mean": float(np.mean(action_latencies)),
         }
         train_records.append(record)
@@ -371,6 +373,106 @@ def main() -> None:
                 record["best_action_mse"],
             )
 
+    evaluation_records: dict[str, list[dict]] = {"validation": [], "test": []}
+    for split_name in ("validation", "test"):
+        for episode in splits[split_name]:
+            episode_index = episode["episode_index"]
+            path = (
+                args.dataset_root
+                / "data"
+                / "chunk-001"
+                / f"episode_{episode_index:06d}.parquet"
+            )
+            rows = pq.read_table(path).to_pylist()
+            frame_index = min(len(rows) - horizon, max(0, len(rows) // 2))
+            current = rows[frame_index]
+            raw = {
+                "observation/image": image_value(current["image"]),
+                "observation/wrist_image": image_value(current["wrist_image"]),
+                "observation/state": np.asarray(current["state"], dtype=np.float32),
+                "prompt": episode["tasks"][0],
+            }
+            expert = np.asarray(
+                [row["actions"] for row in rows[frame_index : frame_index + horizon]],
+                dtype=np.float32,
+            )
+            z = make_condition(policy, raw)
+            gaussian_action, gaussian_latency = infer_action(
+                policy,
+                raw,
+                rng.standard_normal((horizon, action_dim), dtype=np.float32),
+            )
+            random_bits = rng.integers(
+                0, 2, size=(args.candidate_count, hidden_dim), dtype=np.uint8
+            )
+            random_noises = decode_gray_noise(
+                random_bits,
+                horizon,
+                modeled_dim,
+                bits_per_coordinate,
+                action_dim,
+                rng=rng,
+            ).astype(np.float32)
+            random_errors = []
+            random_latencies = []
+            for candidate_noise in random_noises:
+                action, latency = infer_action(policy, raw, candidate_noise)
+                random_errors.append(float(np.mean(np.square(action - expert))))
+                random_latencies.append(latency)
+            _, linear, pair = binary_quadratic_from_full(
+                z, np.asarray(params["bias"]), np.asarray(params["coupling"])
+            )
+            solver_start = time.perf_counter()
+            spins, energies = simulated_annealing(
+                linear,
+                pair,
+                reads=args.sa_reads,
+                sweeps=args.sa_sweeps,
+                initial_temperature=args.sa_initial_temperature,
+                final_temperature=args.sa_final_temperature,
+                seed=args.seed + episode_index,
+            )
+            best_spin = spins[int(np.argmin(energies))]
+            cbm_noise = decode_gray_noise(
+                ((best_spin + 1) // 2).astype(np.uint8),
+                horizon,
+                modeled_dim,
+                bits_per_coordinate,
+                action_dim,
+                rng=rng,
+            ).astype(np.float32)
+            cbm_action, cbm_latency = infer_action(policy, raw, cbm_noise)
+            record = {
+                "split": split_name,
+                "episode_index": episode_index,
+                "task": episode["tasks"][0],
+                "frame_index": frame_index,
+                "gaussian_action_mse": float(
+                    np.mean(np.square(gaussian_action - expert))
+                ),
+                "gaussian_policy_latency_ms": gaussian_latency,
+                "random_candidate_action_mse": float(rng.choice(random_errors)),
+                "random_candidate_best_action_mse": float(np.min(random_errors)),
+                "random_candidate_mean_policy_latency_ms": float(
+                    np.mean(random_latencies)
+                ),
+                "cbm_sa_action_mse": float(np.mean(np.square(cbm_action - expert))),
+                "cbm_sa_policy_latency_ms": cbm_latency,
+                "cbm_sa_solver_latency_ms": (time.perf_counter() - solver_start)
+                * 1000.0,
+                "selected_cbm_energy": float(np.min(energies)),
+                "solver": "classical SA",
+            }
+            evaluation_records[split_name].append(record)
+            logger.info(
+                "%s episode=%d gaussian=%.5f random=%.5f cbm_sa=%.5f",
+                split_name,
+                episode_index,
+                record["gaussian_action_mse"],
+                record["random_candidate_action_mse"],
+                record["cbm_sa_action_mse"],
+            )
+
     np.savez_compressed(
         args.output_dir / "cbm_checkpoint.npz",
         bias=np.asarray(params["bias"]),
@@ -380,6 +482,17 @@ def main() -> None:
         "".join(json.dumps(record, sort_keys=True) + "\n" for record in train_records),
         encoding="utf-8",
     )
+    for split_name, records in evaluation_records.items():
+        (args.output_dir / f"{split_name}_evaluation.jsonl").write_text(
+            "".join(json.dumps(record, sort_keys=True) + "\n" for record in records),
+            encoding="utf-8",
+        )
+
+    def evaluate_mean(split_name: str, key: str) -> float:
+        return float(
+            np.mean([record[key] for record in evaluation_records[split_name]])
+        )
+
     summary = {
         "steps_completed": len(train_records),
         "training_seconds": time.perf_counter() - started,
@@ -391,8 +504,21 @@ def main() -> None:
         "train_episodes": len(splits["train"]),
         "validation_episodes": len(splits["validation"]),
         "test_episodes": len(splits["test"]),
-        "validation_evaluation": "not run in smoke trainer",
-        "test_evaluation": "not run in smoke trainer",
+        "evaluation_unit": "one middle action chunk per held-out demonstration; action MSE, not closed-loop success",
+        "validation_evaluation": {
+            "gaussian_action_mse": evaluate_mean("validation", "gaussian_action_mse"),
+            "random_candidate_action_mse": evaluate_mean(
+                "validation", "random_candidate_action_mse"
+            ),
+            "cbm_sa_action_mse": evaluate_mean("validation", "cbm_sa_action_mse"),
+        },
+        "test_evaluation": {
+            "gaussian_action_mse": evaluate_mean("test", "gaussian_action_mse"),
+            "random_candidate_action_mse": evaluate_mean(
+                "test", "random_candidate_action_mse"
+            ),
+            "cbm_sa_action_mse": evaluate_mean("test", "cbm_sa_action_mse"),
+        },
     }
     (args.output_dir / "summary.json").write_text(
         json.dumps(summary, indent=2) + "\n", encoding="utf-8"
