@@ -1,0 +1,17 @@
+The OpenPI inference/config modules used by this CBM smoke do not import LeRobot.
+The package is imported only by the OpenPI training data loader. Removing this optional
+runtime dependency allows an isolated PyTorch/JAX environment to install when GitHub's
+Git transport is unavailable; the separately pinned LeRobot checkout is still recorded.
+
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@
+-    "lerobot",
+@@
+-    "gym-aloha>=0.1.1",
+@@
+-lerobot = { git = "https://github.com/huggingface/lerobot", rev = "0cf864870cf29f4738d3ade893e6fd13fbd7cdb5" }
+@@
+-    "dlimp",
+@@
+-dlimp = { git = "https://github.com/kvablack/dlimp", rev = "ad72ce3a9b414db2185bc0b38461d4101a65477a" }

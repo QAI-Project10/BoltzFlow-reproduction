@@ -66,7 +66,9 @@ def infer_action(policy, raw: dict, noise: np.ndarray) -> tuple[np.ndarray, floa
         key, observation, noise=jnp.asarray(noise[None, ...])
     )
     action = action[0]
-    output = policy._output_transform({"actions": np.asarray(action)})["actions"]
+    output = policy._output_transform(
+        {"state": np.asarray(transformed["state"]), "actions": np.asarray(action)}
+    )["actions"]
     return np.asarray(output, dtype=np.float32), (time.perf_counter() - start) * 1000.0
 
 
