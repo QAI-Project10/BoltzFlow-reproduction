@@ -7,3 +7,10 @@ checkpoints/
 logs/
 __pycache__/
 *.py[cod]
+/AAAtmp/
+.pytest_cache/
+.ruff_cache/
+
+# Local experiment reports and temporary scripts.
+/reports/
+/scripts/tmp/

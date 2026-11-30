@@ -2,7 +2,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from boltzflow.torch_energy import (
+from boltzflow.torch_energy import (  # noqa: E402
     ConditionalBoltzmannMachine,
     candidate_action_error,
     freeze_policy,

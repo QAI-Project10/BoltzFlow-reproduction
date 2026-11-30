@@ -12,6 +12,7 @@ import io
 import json
 import logging
 import pathlib
+import pickle
 import time
 from collections import defaultdict
 
@@ -28,6 +29,42 @@ from boltzflow.noise import decode_gray_noise
 from boltzflow.sa import simulated_annealing
 
 logger = logging.getLogger(__name__)
+
+
+def save_training_checkpoint(output_dir, step, params, optimizer_state, rng):
+    """Publish complete milestones atomically; pickle is trusted local training state only."""
+    destination = output_dir / "checkpoints" / f"step_{step:06d}"
+    temporary = destination.with_name(destination.name + ".tmp")
+    temporary.mkdir(parents=True, exist_ok=False)
+    np.savez_compressed(
+        temporary / "cbm_checkpoint.npz",
+        bias=np.asarray(params["bias"]),
+        coupling=np.asarray(params["coupling"]),
+    )
+    with (temporary / "training_state.pkl").open("wb") as stream:
+        pickle.dump(
+            {
+                "step": step,
+                "params": jax.device_get(params),
+                "optimizer_state": jax.device_get(optimizer_state),
+                "rng_state": rng.bit_generator.state,
+                "numpy_rng_state": np.random.get_state(),
+            },
+            stream,
+        )
+    (temporary / "metadata.json").write_text(
+        json.dumps(
+            {
+                "steps_completed": step,
+                "policy_parameters_updated": False,
+                "solver": "classical SA",
+                "training_state_note": "trusted self-generated pickle; never load untrusted pickle",
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    temporary.rename(destination)
 
 
 def image_value(value: dict) -> np.ndarray:
@@ -136,6 +173,7 @@ def main() -> None:
     parser.add_argument("--split", choices=["spatial", "all"], default="spatial")
     parser.add_argument("--episodes-per-task", type=int, default=5)
     parser.add_argument("--steps", type=int, default=20)
+    parser.add_argument("--save-at-steps", type=int, nargs="+", default=[])
     parser.add_argument("--candidate-count", type=int, default=8)
     parser.add_argument("--random-fraction", type=float, default=0.25)
     parser.add_argument("--seed", type=int, default=101)
@@ -149,6 +187,8 @@ def main() -> None:
     parser.add_argument("--regularization", type=float, default=1e-6)
     parser.add_argument("--max-steps-per-episode", type=int, default=32)
     args = parser.parse_args()
+    if any(step < 1 or step > args.steps for step in args.save_at_steps):
+        parser.error("checkpoint steps must lie within 1..steps")
     if (
         min(
             args.episodes_per_task,
@@ -262,6 +302,7 @@ def main() -> None:
         "learning_rate": args.learning_rate,
         "regularization": args.regularization,
         "steps": args.steps,
+        "save_at_steps": sorted(set(args.save_at_steps) | {args.steps}),
         "condition_encoder": "frozen OpenPI multimodal prefix tokens, mask-weighted mean",
         "paper_parameter_status": "smoke settings are local choices; paper values only used where explicitly documented",
     }
@@ -269,6 +310,8 @@ def main() -> None:
         json.dumps(config, indent=2) + "\n", encoding="utf-8"
     )
     train_records = []
+    train_log_path = args.output_dir / "train_log.jsonl"
+    train_log_path.write_text("", encoding="utf-8")
     started = time.perf_counter()
 
     for step_index in range(args.steps):
@@ -365,6 +408,26 @@ def main() -> None:
             "policy_candidate_latency_ms_mean": float(np.mean(action_latencies)),
         }
         train_records.append(record)
+        with train_log_path.open("a", encoding="utf-8") as train_log:
+            train_log.write(json.dumps(record, sort_keys=True) + "\n")
+        completed = step_index + 1
+        if completed in set(args.save_at_steps) | {args.steps}:
+            save_training_checkpoint(
+                args.output_dir, completed, params, optimizer_state, rng
+            )
+            logger.info("checkpoint saved at step=%d; continuing training", completed)
+        (args.output_dir / "training_status.json").write_text(
+            json.dumps(
+                {
+                    "status": "training",
+                    "steps_completed": completed,
+                    "steps_target": args.steps,
+                    "elapsed_seconds": time.perf_counter() - started,
+                },
+                indent=2,
+            )
+            + "\n"
+        )
         if (step_index + 1) % 5 == 0 or step_index == 0:
             logger.info(
                 "step=%d loss=%.5f best_mse=%.5f",
@@ -478,10 +541,6 @@ def main() -> None:
         bias=np.asarray(params["bias"]),
         coupling=np.asarray(params["coupling"]),
     )
-    (args.output_dir / "train_log.jsonl").write_text(
-        "".join(json.dumps(record, sort_keys=True) + "\n" for record in train_records),
-        encoding="utf-8",
-    )
     for split_name, records in evaluation_records.items():
         (args.output_dir / f"{split_name}_evaluation.jsonl").write_text(
             "".join(json.dumps(record, sort_keys=True) + "\n" for record in records),
@@ -522,6 +581,17 @@ def main() -> None:
     }
     (args.output_dir / "summary.json").write_text(
         json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+    )
+    (args.output_dir / "training_status.json").write_text(
+        json.dumps(
+            {
+                "status": "complete",
+                "steps_completed": args.steps,
+                "steps_target": args.steps,
+            },
+            indent=2,
+        )
+        + "\n"
     )
     print(json.dumps(summary, sort_keys=True))
 
